@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Precise Time Display</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #0f0f1e 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: white;
+        }
+
+        .container {
+            text-align: center;
+            padding: 40px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+        }
+
+        h1 {
+            font-size: 3.5rem;
+            margin-bottom: 30px;
+            font-weight: 300;
+            letter-spacing: 2px;
+        }
+
+        #time-display {
+            font-size: 10rem;
+            font-weight: 700;
+            font-family: 'Courier New', monospace;
+            letter-spacing: 8px;
+            margin: 20px 0;
+            text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.5);
+            color: white;
+        }
+
+        #date-display {
+            font-size: 2.5rem;
+            margin-top: 20px;
+            font-weight: 300;
+            opacity: 0.9;
+        }
+
+        #milliseconds {
+            font-size: 8rem;
+            color: white;
+            margin-top: 10px;
+            font-family: 'Courier New', monospace;
+            font-weight: 700;
+        }
+
+        .status {
+            margin-top: 30px;
+            font-size: 1rem;
+            opacity: 0.7;
+        }
+
+        .status.synced {
+            color: #90EE90;
+        }
+
+        .status.syncing {
+            color: #FFD700;
+        }
+
+        .status.error {
+            color: #FF6B6B;
+        }
+
+        @media (max-width: 768px) {
+            #time-display {
+                font-size: 4rem;
+            }
+            
+            #milliseconds {
+                font-size: 3.5rem;
+            }
+            
+            h1 {
+                font-size: 2rem;
+            }
+            
+            #date-display {
+                font-size: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PRECISE TIME</h1>
+        <div id="time-display">--:--:--</div>
+        <div id="milliseconds">.000</div>
+        <div id="date-display">Loading...</div>
+        <div id="status" class="status syncing">⏳ Syncing with time server...</div>
+    </div>
+
+    <script>
+        let timeOffset = 0; // Offset between server time and local time
+        let isSynced = false;
+
+        // Time API endpoints (will try multiple for reliability)
+        const timeAPIs = [
+            'https://worldtimeapi.org/api/ip',
+            'https://worldtimeapi.org/api/timezone/Etc/UTC'
+        ];
+
+        // Function to sync time with server
+        async function syncTime() {
+            const statusEl = document.getElementById('status');
+            
+            for (const apiUrl of timeAPIs) {
+                try {
+                    const requestTime = Date.now();
+                    const response = await fetch(apiUrl);
+                    const responseTime = Date.now();
+                    
+                    if (!response.ok) continue;
+                    
+                    const data = await response.json();
+                    
+                    // Calculate network latency and adjust
+                    const networkLatency = (responseTime - requestTime) / 2;
+                    
+                    // Get server time in milliseconds
+                    let serverTime;
+                    if (data.unixtime) {
+                        serverTime = data.unixtime * 1000 + networkLatency;
+                    } else if (data.datetime) {
+                        serverTime = new Date(data.datetime).getTime() + networkLatency;
+                    } else {
+                        continue;
+                    }
+                    
+                    // Calculate offset
+                    timeOffset = serverTime - Date.now();
+                    isSynced = true;
+                    
+                    statusEl.textContent = '✓ Synced with time server';
+                    statusEl.className = 'status synced';
+                    
+                    console.log(`Time synced. Offset: ${timeOffset}ms, Latency: ${networkLatency.toFixed(2)}ms`);
+                    return;
+                } catch (error) {
+                    console.warn(`Failed to sync with ${apiUrl}:`, error);
+                }
+            }
+            
+            // If all APIs fail, use local time
+            statusEl.textContent = '⚠ Using local system time';
+            statusEl.className = 'status error';
+            console.warn('All time APIs failed. Using local system time.');
+        }
+
+        // Function to get current precise time
+        function getPreciseTime() {
+            return Date.now() + timeOffset;
+        }
+
+        // Function to format time with milliseconds
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            
+            const hours = String(date.getHours()).padStart(2, '0');
+            const minutes = String(date.getMinutes()).padStart(2, '0');
+            const seconds = String(date.getSeconds()).padStart(2, '0');
+            const milliseconds = String(date.getMilliseconds()).padStart(3, '0');
+            
+            return {
+                time: `${hours}:${minutes}:${seconds}`,
+                milliseconds: `.${milliseconds}`,
+                date: date.toLocaleDateString('en-US', { 
+                    weekday: 'long', 
+                    year: 'numeric', 
+                    month: 'long', 
+                    day: 'numeric' 
+                })
+            };
+        }
+
+        // Update display function
+        function updateDisplay() {
+            const currentTime = getPreciseTime();
+            const formatted = formatTime(currentTime);
+            
+            document.getElementById('time-display').textContent = formatted.time;
+            document.getElementById('milliseconds').textContent = formatted.milliseconds;
+            document.getElementById('date-display').textContent = formatted.date;
+            
+            // Use requestAnimationFrame for smooth updates
+            requestAnimationFrame(updateDisplay);
+        }
+
+        // Initialize
+        async function init() {
+            await syncTime();
+            updateDisplay();
+            
+            // Re-sync every 5 minutes to account for clock drift
+            setInterval(syncTime, 5 * 60 * 1000);
+        }
+
+        // Start the application
+        init();
+    </script>
+</body>
+</html>
+
